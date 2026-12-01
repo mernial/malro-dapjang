@@ -127,6 +127,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("docConsent", false)
         set(v) = sp.edit().putBoolean("docConsent", v).apply()
 
+    /** 두벌식 다음 글자 짐작하기 — 키 가장자리를 누르면 더 그럴듯한 옆 키로 (신부님 2026-12-01) */
+    var keyGuess: Boolean
+        get() = sp.getBoolean("keyGuess", true)
+        set(v) = sp.edit().putBoolean("keyGuess", v).apply()
+
     /** 낱말을 치면 위 줄에 이모티콘 추천 (루비로사 건의 2026-11-24) */
     var emojiSuggest: Boolean
         get() = sp.getBoolean("emojiSuggest", true)

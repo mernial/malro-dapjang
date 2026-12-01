@@ -38,6 +38,7 @@
 ### 누름·입력
 - 누른 키가 커지는 움직임 → `pop()` (커짐 1.18배, 돌아오는 시간 40ms)
 - 키 사이 틈을 눌러도 가까운 키로 → `pressAt()`, `row()`
+- 두벌식 오타 줄이기(다음 글자 짐작, 12-01) → `guessKey()` + `core/KeyGuess.kt`, 표 `res/raw/ko_keys.bin`(만드는 법 `tools/build_keys.py`, NSMC CC0 말뭉치). 키 가운데 절반은 안 바꿈, 설정 `Prefs.keyGuess`
 - 앞 키를 누른 채 다음 키 → `pressPointer()`
 - 손을 다 떼지 않고 다시 누름(닿은 넓이로 판단) → `touchRepress()`, `touchStart()`
 - 꾹 누르면 계속 입력(0.65초 뒤) → `key()` 안 `holdRep`
