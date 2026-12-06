@@ -349,7 +349,7 @@ class KeyboardService : InputMethodService() {
     private fun showKeys() {
         if (!::content.isInitialized) return
         content.removeAllViews()
-        keyActions.clear()
+        keyActions.clear(); keyChar.clear()
         if (hwKeyboard()) { content.addView(hwHint()); return }
         val keys = when (layer) {
             Layer.KO -> if (prefs.keyboardLayout == "cji") cheonjiin() else qwerty(KO_ROWS, KO_SHIFT)
@@ -475,6 +475,45 @@ class KeyboardService : InputMethodService() {
 
     /** 지금 자판의 키와 그 동작 (빈틈·겹친 손가락을 가장 가까운 키로 보내려고) */
     private val keyActions = HashMap<View, () -> Unit>()
+    /** 두벌식 한글 글자 키 → 그 키의 기본 글자 (다음 글자 짐작하기용) */
+    private val keyChar = HashMap<View, Char>()
+    private var keyModel: ByteArray? = null
+    private fun keyModel(): ByteArray? = keyModel ?: runCatching { resources.openRawResource(R.raw.ko_keys).use { it.readBytes() } }.getOrNull()?.also { keyModel = it }
+
+    /**
+     * 다음 글자 짐작하기 (신부님 2026-12-01): 두벌식에서 키 가장자리·틈을 누르면, 앞에 친 글자를 보고
+     * 옆 키가 훨씬 그럴듯하면 그 키로. 키 한가운데(가로·세로 가운데 절반)를 누른 것은 절대 바꾸지 않음.
+     * 시험(말뭉치로 손가락 흔들림을 흉내): 오타가 약 3~4할 줄고, 맞게 누른 것을 바꾸는 일은 드묾. 계산은 휴대폰 안에서만.
+     */
+    private fun guessKey(k: View, x: Float, y: Float): View {
+        val c0 = keyChar[k] ?: return k
+        if (layer != Layer.KO || !prefs.keyGuess) return k
+        val loc = IntArray(2)
+        fun rect(v: View): FloatArray? {
+            val p = v.parent as? View ?: return null
+            p.getLocationOnScreen(loc)
+            return floatArrayOf(loc[0] + v.left.toFloat(), loc[1] + v.top.toFloat(), loc[0] + v.right.toFloat(), loc[1] + v.bottom.toFloat())
+        }
+        val r0 = rect(k) ?: return k
+        val w = r0[2] - r0[0]; val h = r0[3] - r0[1]
+        if (w <= 0f || h <= 0f) return k
+        if (kotlin.math.abs(x - (r0[0] + r0[2]) / 2) < w * 0.25f && kotlin.math.abs(y - (r0[1] + r0[3]) / 2) < h * 0.25f) return k
+        val cands = ArrayList<Triple<View, Char, Double>>()
+        for ((v, ch) in keyChar) {
+            if (!v.isAttachedToWindow || v.visibility != View.VISIBLE) continue
+            val r = rect(v) ?: continue
+            val dx = ((x - (r[0] + r[2]) / 2) / w).toDouble(); val dy = ((y - (r[1] + r[3]) / 2) / h).toDouble()
+            if (v != k && (kotlin.math.abs(dx) > 1.1 || kotlin.math.abs(dy) > 1.1)) continue
+            cands.add(Triple(v, ch, kr.yunho.talkhelper.core.KeyGuess.spatial(dx, dy)))
+        }
+        if (cands.size < 2) return k
+        val m = keyModel() ?: return k
+        val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: return k
+        val pick = kr.yunho.talkhelper.core.KeyGuess.pick(m, before, cands.map { it.second to it.third }, c0)
+        if (pick == c0) return k
+        if (BuildConfig.E2E) android.util.Log.i("talkhelper-kb", "key guess changed")
+        return cands.firstOrNull { it.second == pick }?.first ?: k
+    }
 
     /** 화면 좌표 (x, y) 에 가장 가까운 키를 누름. 키 사이 틈이면 가까운 키로 (가운데 큰 빈칸은 제외) */
     private fun pressAt(x: Float, y: Float): Boolean {
@@ -493,9 +532,10 @@ class KeyboardService : InputMethodService() {
         val k = best ?: return false
         // 키 사이 틈은 가까운 키로 (넓은 화면은 틈이 넓어 조금 더 멀리까지). 가운데 큰 빈칸 한가운데는 그대로 빈칸
         if (bestD > dp(if (wide) 20 else 12)) return false
-        keyActions[k]?.invoke()
-        tap(k)
-        pop(k, true); Bg.main.postDelayed({ pop(k, false) }, 60)
+        val g = guessKey(k, x, y)
+        keyActions[g]?.invoke()
+        tap(g)
+        pop(g, true); Bg.main.postDelayed({ pop(g, false) }, 60)
         return true
     }
 
@@ -612,15 +652,18 @@ class KeyboardService : InputMethodService() {
             // 손가락이 닿는 순간 바로 입력 (예전엔 손을 뗄 때 입력되고, 손가락이 조금만 미끄러져도 눌림이 취소됐음 — 신부님 2026-11-11 '반응이 느림').
             // 이모티콘 판처럼 밀어서 넘기는 칸 안의 키만 예전처럼 뗄 때 (밀다가 잘못 들어가지 않게)
             // 글자 키는 꾹 누르고 있으면 계속 써짐 (신부님 2026-11-12)
-            val holdRep = object : Runnable { override fun run() { if (isPressed) { onClick(); Bg.main.postDelayed(this, 90) } } }
+            var holdAct = onClick   // 짐작으로 옆 키를 넣었으면 꾹 누를 때도 그 키
+            val holdRep = object : Runnable { override fun run() { if (isPressed) { holdAct(); Bg.main.postDelayed(this, 90) } } }
             setOnTouchListener { v, e ->
                 val inScroll = inScrollView(v)
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         if (BuildConfig.E2E) android.util.Log.i("talkhelper-kb", "key down t=${e.eventTime}")   // 시험판만, 무슨 키인지는 남기지 않음
-                        pop(v, true)
+                        val g = if (inScroll) v else guessKey(v, e.rawX, e.rawY)
+                        holdAct = keyActions[g] ?: onClick
+                        pop(g, true); if (g != v) Bg.main.postDelayed({ pop(g, false) }, 60)
                         if (!inScroll) {
-                            v.isPressed = true; onClick(); tap(v)
+                            v.isPressed = true; holdAct(); tap(v)
                             touchStart(e, 0)
                             if (hold) Bg.main.postDelayed(holdRep, 650)   // 천천히 누르는 분이 잘못 겹쳐 쓰지 않게 조금 기다림
                         }
@@ -702,7 +745,7 @@ class KeyboardService : InputMethodService() {
         val ko = shifted != null
         fun letter(c: Char): Pair<View, Float> {
             val shown = if (!shift) c else if (ko) shifted!![c] ?: c else c.uppercaseChar()
-            return key("$shown") { typeChar(shown, ko) } to 1f
+            return key("$shown") { typeChar(shown, ko) }.also { if (ko) keyChar[it] = c } to 1f
         }
         val r1 = rows[0].map { letter(it) }
         val r2 = rows[1].map { letter(it) }
@@ -1001,7 +1044,15 @@ class KeyboardService : InputMethodService() {
     private fun space() {
         val now = System.currentTimeMillis()
         val ic = currentInputConnection
-        if (ic != null && !hangul.isComposing && now - lastSpaceAt < 1000) {
+        val cji = prefs.keyboardLayout == "cji" && layer != Layer.EN
+        // 천지인: 'ㅋ'처럼 자음·모음 하나만 치고 있으면 첫 띄어쓰기는 글자만 끝냄(빈칸 없음), 다음 띄어쓰기에 빈칸
+        // → 'ㅋㅋㅋ'·'ㅎㅎ'가 'ㅋ ㅋ ㅋ'로 벌어지지 않음 (루비로사 건의 2026-11-25, 삼성 천지인처럼)
+        if (cji && hangul.isComposing && hangul.composing.length == 1 && hangul.composing[0] in '\u3131'..'\u318E') {
+            finishComposing(); lastCjiKey = null; inserted = null; lastSpaceAt = 0L
+            return
+        }
+        // 띄어쓰기 두 번 = 마침표는 두벌식·영어만 (천지인은 안 함 — 신부님 2026-11-25)
+        if (!cji && ic != null && !hangul.isComposing && now - lastSpaceAt < 1000) {
             val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
             if (before.length == 2 && before[1] == ' ' && (before[0].isLetterOrDigit())) {
                 ic.deleteSurroundingText(1, 0)
@@ -1024,7 +1075,31 @@ class KeyboardService : InputMethodService() {
         // 이모티콘(😊·❤️·👨‍👩‍👧)은 글자 칸 2~여러 개 → 한 칸만 지우면 반쪽이 남아 '�'로 보였음 (루비로사 2026-11-11)
         // 보이는 글자 하나(문자소)만큼 지움
         val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
-        ic.deleteSurroundingText(lastGraphemeLength(before), 0)
+        val sticker = stickerLength(ic, before)
+        ic.deleteSurroundingText(if (sticker > 0) sticker else lastGraphemeLength(before), 0)
+    }
+
+    /**
+     * 카톡 이모티콘(입력칸의 그림 '(기도)' 등)은 속으로는 '(기도)' 글자 위에 그림을 덮은 것.
+     * 한 칸만 지우면 그림이 풀려 '(기도' 글자가 남았음 → 통째로 지움 (루비로사 건의 2026-12-06).
+     * 1) 앱이 꾸밈 정보를 알려 주면 글 끝을 덮은 그림의 범위만큼
+     * 2) 안 알려 주면 카톡에서만, 글 끝이 '(한글 1~6자)'·'(영문 1~8자)'이면 그만큼 (카톡은 이 글을 치면 이모티콘으로 바꿈)
+     */
+    private fun stickerLength(ic: android.view.inputmethod.InputConnection, before: String): Int {
+        val styled = runCatching { ic.getTextBeforeCursor(32, android.view.inputmethod.InputConnection.GET_TEXT_WITH_STYLES) }.getOrNull()
+        if (styled is android.text.Spanned && styled.isNotEmpty()) {
+            val end = styled.length
+            var start = end
+            for (sp in styled.getSpans(0, end, Any::class.java)) {
+                if (sp !is android.text.style.ReplacementSpan) continue
+                if (styled.getSpanEnd(sp) == end) start = minOf(start, styled.getSpanStart(sp))
+            }
+            if (start < end && end - start > 1) return end - start
+        }
+        if (currentInputEditorInfo?.packageName == "com.kakao.talk") {
+            Regex("\\((?:[가-힣]{1,6}|[A-Za-z]{1,8})\\)$").find(before)?.let { return it.value.length }
+        }
+        return 0
     }
 
     /** 글 끝의 보이는 글자 하나가 차지하는 칸 수 (이모티콘·결합 문자 포함) */

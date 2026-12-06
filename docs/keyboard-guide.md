@@ -38,12 +38,13 @@
 ### 누름·입력
 - 누른 키가 커지는 움직임 → `pop()` (커짐 1.18배, 돌아오는 시간 40ms)
 - 키 사이 틈을 눌러도 가까운 키로 → `pressAt()`, `row()`
+- 두벌식 오타 줄이기(다음 글자 짐작, 12-01) → `guessKey()` + `core/KeyGuess.kt`, 표 `res/raw/ko_keys.bin`(만드는 법 `tools/build_keys.py`, NSMC CC0 말뭉치). 키 가운데 절반은 안 바꿈, 설정 `Prefs.keyGuess`
 - 앞 키를 누른 채 다음 키 → `pressPointer()`
 - 손을 다 떼지 않고 다시 누름(닿은 넓이로 판단) → `touchRepress()`, `touchStart()`
 - 꾹 누르면 계속 입력(0.65초 뒤) → `key()` 안 `holdRep`
 - 한글 조합 → `core/Hangul.kt` (천지인 겹받침·이모티콘 지우기 시험은 `core/HangulTest.kt`)
-- 지우기가 이모티콘을 반쪽 남기지 않게 → `backspace()`, `lastGraphemeLength()`
-- 띄어쓰기 두 번 = 마침표 → `space()`
+- 지우기가 이모티콘을 반쪽 남기지 않게 → `backspace()`, `lastGraphemeLength()` · 카톡 이모티콘 '(기도)' 통째로 → `stickerLength()` (12-06)
+- 띄어쓰기 두 번 = 마침표(두벌식·영어만) → `space()` · 천지인은 자음·모음 하나만 치는 중이면 첫 띄어쓰기는 글자만 끝냄(ㅋㅋㅋ), 마침표 없음 (11-25)
 
 ### 블루투스·매직 키보드(실물 자판)
 - 실물 자판 한글 조합 → `onKeyDown()` (키마다 설정을 조회하지 않음 — 느렸음), 한/영 → `toggleHwKorean()`

@@ -768,6 +768,9 @@ class MainActivity : Activity() {
         etc.addDivider2(ctx)
         etc.addView(Kit.toggleRow(ctx, R.drawable.ic_smile, "이모티콘 추천",
             "'사랑'을 치면 ❤️처럼 위 줄에 어울리는 이모티콘을 보여 줘요 (휴대폰 안에서만)", p.emojiSuggest) { on -> p.emojiSuggest = on })
+        etc.addDivider2(ctx)
+        etc.addView(Kit.toggleRow(ctx, R.drawable.ic_keyboard, "오타 줄이기 (두벌식)",
+            "키 가장자리를 누르면 앞 글자를 보고 더 알맞은 옆 키로 넣어요 (휴대폰 안에서만)", p.keyGuess) { on -> p.keyGuess = on })
         body.add(etc, 24)
     }
 

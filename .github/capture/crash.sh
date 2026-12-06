@@ -69,6 +69,14 @@ for i in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done
 adb shell input text 'ok'; sleep 2
 timeout 30 adb exec-out screencap -p > shots/keyboard_suggest.png
 for i in 1 2 3; do adb shell input keyevent KEYCODE_DEL; done; sleep 1
+# 다음 글자 짐작하기: '안녀'를 치고 ㅇ과 ㄹ 사이 경계를 누르면 '안녕' (신부님 2026-12-01)
+for p in "330 1870" "856 1870" "226 1870" "226 1870" "698 1714"; do timeout 10 adb shell input tap $p; sleep 0.4; done
+timeout 10 adb shell input tap 382 1870; sleep 1
+timeout 20 adb shell uiautomator dump /sdcard/g.xml >/dev/null 2>&1
+echo "짐작 결과(안녕이면 됨): $(timeout 20 adb shell cat /sdcard/g.xml | tr '>' '\n' | grep 'class="android.widget.EditText"' | head -1 | sed -E 's/.* text="([^"]*)".*/\1/')"
+timeout 30 adb exec-out screencap -p > shots/keyboard_guess.png
+timeout 10 adb logcat -d -s talkhelper-kb | grep -c "key guess" || true
+for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done; sleep 1
 # 기호 자판: 아래 줄 자리가 한글과 같은지 (!#1 → 사진 → 가)
 timeout 10 adb shell input tap 70 2182; sleep 2
 timeout 30 adb exec-out screencap -p > shots/keyboard_sym.png
