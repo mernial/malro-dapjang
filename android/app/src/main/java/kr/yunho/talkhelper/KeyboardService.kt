@@ -1075,7 +1075,31 @@ class KeyboardService : InputMethodService() {
         // 이모티콘(😊·❤️·👨‍👩‍👧)은 글자 칸 2~여러 개 → 한 칸만 지우면 반쪽이 남아 '�'로 보였음 (루비로사 2026-11-11)
         // 보이는 글자 하나(문자소)만큼 지움
         val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
-        ic.deleteSurroundingText(lastGraphemeLength(before), 0)
+        val sticker = stickerLength(ic, before)
+        ic.deleteSurroundingText(if (sticker > 0) sticker else lastGraphemeLength(before), 0)
+    }
+
+    /**
+     * 카톡 이모티콘(입력칸의 그림 '(기도)' 등)은 속으로는 '(기도)' 글자 위에 그림을 덮은 것.
+     * 한 칸만 지우면 그림이 풀려 '(기도' 글자가 남았음 → 통째로 지움 (루비로사 건의 2026-12-06).
+     * 1) 앱이 꾸밈 정보를 알려 주면 글 끝을 덮은 그림의 범위만큼
+     * 2) 안 알려 주면 카톡에서만, 글 끝이 '(한글 1~6자)'·'(영문 1~8자)'이면 그만큼 (카톡은 이 글을 치면 이모티콘으로 바꿈)
+     */
+    private fun stickerLength(ic: android.view.inputmethod.InputConnection, before: String): Int {
+        val styled = runCatching { ic.getTextBeforeCursor(32, android.view.inputmethod.InputConnection.GET_TEXT_WITH_STYLES) }.getOrNull()
+        if (styled is android.text.Spanned && styled.isNotEmpty()) {
+            val end = styled.length
+            var start = end
+            for (sp in styled.getSpans(0, end, Any::class.java)) {
+                if (sp !is android.text.style.ReplacementSpan) continue
+                if (styled.getSpanEnd(sp) == end) start = minOf(start, styled.getSpanStart(sp))
+            }
+            if (start < end && end - start > 1) return end - start
+        }
+        if (currentInputEditorInfo?.packageName == "com.kakao.talk") {
+            Regex("\\((?:[가-힣]{1,6}|[A-Za-z]{1,8})\\)$").find(before)?.let { return it.value.length }
+        }
+        return 0
     }
 
     /** 글 끝의 보이는 글자 하나가 차지하는 칸 수 (이모티콘·결합 문자 포함) */
