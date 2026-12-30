@@ -59,6 +59,8 @@ class KeyboardService : InputMethodService() {
     private enum class Layer { KO, EN, SYM, NUM, EMOJI }
     private var layer = Layer.KO
     private var shift = false
+    /** 영어 대문자 고정: ⇧를 꾹 누르면 켜지고, 다시 톡 누르면 꺼짐 (루비로사 건의 2026-12-30) */
+    private var caps = false
 
     // 천지인 자음·문장부호 거듭 누르기
     private var lastCjiKey: String? = null
@@ -278,6 +280,7 @@ class KeyboardService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (caps) { caps = false; refreshCase() }   // 다음에 열면 소문자부터
         // 키보드가 내려가면 이모티콘·기호 판은 닫아 둠 → 다음에 열면 늘 글자 자판부터 (루비로사 2026-11-10)
         if (layer == Layer.EMOJI || layer == Layer.SYM || layer == Layer.NUM) {
             layer = if ((layer == Layer.EMOJI && emojiFrom == Layer.EN) || (layer != Layer.EMOJI && symFrom == Layer.EN)) Layer.EN else Layer.KO
@@ -728,7 +731,7 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    private fun toKorean() { layer = Layer.KO; shift = false; showKeys() }
+    private fun toKorean() { layer = Layer.KO; shift = false; caps = false; showKeys() }
     private fun toEnglish() { finishComposing(); layer = Layer.EN; shift = false; showKeys() }
     /** 기호·숫자판에서 돌아갈 글자 자판 (한글/영어) */
     private var symFrom = Layer.KO
@@ -743,14 +746,17 @@ class KeyboardService : InputMethodService() {
     /** 두벌식(한글 쿼티)·영어 쿼티 */
     private fun qwerty(rows: List<String>, shifted: Map<Char, Char>?): View {
         val ko = shifted != null
+        enKeys.clear(); enShift = null
         fun letter(c: Char): Pair<View, Float> {
-            val shown = if (!shift) c else if (ko) shifted!![c] ?: c else c.uppercaseChar()
-            return key("$shown") { typeChar(shown, ko) }.also { if (ko) keyChar[it] = c } to 1f
+            // 영어: 대·소문자를 누르는 순간에 정함 → ⇧를 눌러도 자판을 다시 그리지 않고 글자만 바꿈 (다시 그리면 꾹 누르기가 끊김)
+            if (!ko) return key("${enCase(c)}") { typeChar(enCase(c), false) }.also { enKeys[it] = c } to 1f
+            val shown = if (!shift) c else shifted!![c] ?: c
+            return key("$shown") { typeChar(shown, true) }.also { keyChar[it] = c } to 1f
         }
         val r1 = rows[0].map { letter(it) }
         val r2 = rows[1].map { letter(it) }
         val r3 = rows[2].map { letter(it) }
-        val shiftKey = key(if (shift) "⬆" else "⇧", special = true) { shift = !shift; showKeys() } to 1.5f
+        val shiftKey = (if (ko) key(if (shift) "⬆" else "⇧", special = true) { shift = !shift; showKeys() } else englishShift()) to 1.5f
         val back = key("⌫", special = true, repeat = true) { backspace() } to 1.5f
         val bottom = listOf(
             // 아래 줄: 띄어쓰기 말고는 조금 줄이고 띄어쓰기를 넓게 (신부님 2026-11-12)
@@ -769,6 +775,59 @@ class KeyboardService : InputMethodService() {
             row(listOf(shiftKey) + r3.take(4) + mid() + r3.drop(4) + listOf(back)),
             row(bottom),
         ), maxWidthDp = if (wide) squareWidthDp() else null)
+    }
+
+    // ── 영어 ⇧: 톡 = 다음 한 글자만 대문자, 꾹 = 대문자 고정, 고정 중에 톡 = 풀기
+    private val enKeys = LinkedHashMap<TextView, Char>()
+    private var enShift: TextView? = null
+    private fun enCase(c: Char) = if (shift || caps) c.uppercaseChar() else c
+
+    private fun englishShift(): TextView {
+        val k = key("⇧", special = true) { toggleShift() }
+        val lock = Runnable { if (enShift === k && k.isPressed) lockCaps() }
+        k.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val wasCaps = caps
+                    v.isPressed = true; pop(v, true); Sounds.buzz(this, 8, 40)
+                    toggleShift()
+                    if (!wasCaps) Bg.main.postDelayed(lock, CAPS_HOLD_MS)   // 고정을 풀려고 누른 것은 다시 고정하지 않음
+                }
+                // ⇧를 누른 채 글자를 치면 고정이 아니라 그 글자만 대문자
+                MotionEvent.ACTION_POINTER_DOWN -> { Bg.main.removeCallbacks(lock); pressPointer(v, e) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; pop(v, false); Bg.main.removeCallbacks(lock) }
+            }
+            true
+        }
+        k.setOnLongClickListener { lockCaps(); true }   // 톡백 '두 번 누르고 있기'
+        enShift = k
+        paintShift(k)
+        return k
+    }
+
+    private fun toggleShift() {
+        if (caps) { caps = false; shift = false } else shift = !shift
+        refreshCase()
+    }
+
+    private fun lockCaps() {
+        caps = true; shift = false
+        Sounds.buzz(this, 25, 90)
+        refreshCase()
+    }
+
+    private fun refreshCase() {
+        for ((v, c) in enKeys) v.text = "${enCase(c)}"
+        enShift?.let { paintShift(it) }
+    }
+
+    /** 고정이면 줄바꿈 키처럼 진한 바탕으로 눈에 띄게 */
+    private fun paintShift(k: TextView) {
+        val dark = th.id == "dark"
+        k.text = if (shift || caps) "⬆" else "⇧"
+        k.background = if (caps) Ui.rounded(this, if (dark) Ui.YELLOW else Ui.BROWN, 8, null) else Ui.rounded(this, th.special, 8, th.edge)
+        k.setTextColor(if (!caps) th.text else if (dark) Ui.BROWN else Ui.YELLOW)
+        k.contentDescription = if (caps) "대문자 고정됨, 누르면 풀림" else if (shift) "다음 글자 대문자" else "대문자, 꾹 누르면 고정"
     }
 
     /** 천지인: ㅣ ㆍ ㅡ 와 자음 묶음 키 (같은 키를 거듭 누르면 ㄱ→ㅋ→ㄲ 처럼 바뀜) */
@@ -1001,7 +1060,7 @@ class KeyboardService : InputMethodService() {
             korean && c in CONSONANTS -> { hangul.consonant(c); render() }
             else -> commitPlain("$c")
         }
-        if (shift) { shift = false; showKeys() }
+        if (shift) { shift = false; if (layer == Layer.EN) refreshCase() else showKeys() }
     }
 
     private fun cjiConsonant(label: String, cycle: String) {
@@ -1161,7 +1220,7 @@ class KeyboardService : InputMethodService() {
         finishComposing()
         prefs.keyboardLayout = if (prefs.keyboardLayout == "cji") "dubeol" else "cji"
         layer = Layer.KO
-        shift = false
+        shift = false; caps = false
         setInputView(onCreateInputView())
     }
 
@@ -1707,6 +1766,7 @@ class KeyboardService : InputMethodService() {
         /** 모든 자판 아래 줄 칸 폭 (한글·영어·기호·이모티콘이 같은 자리) */
         private val BOTTOM_W = floatArrayOf(1.2f, 1.25f, 0.9f, 0.75f, 4.55f, 0.75f, 1.25f)
         private val KO_ROWS = listOf("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ")
+        private const val CAPS_HOLD_MS = 450L   // ⇧ 꾹 누르기 → 대문자 고정
         private val KO_SHIFT = mapOf('ㅂ' to 'ㅃ', 'ㅈ' to 'ㅉ', 'ㄷ' to 'ㄸ', 'ㄱ' to 'ㄲ', 'ㅅ' to 'ㅆ', 'ㅐ' to 'ㅒ', 'ㅔ' to 'ㅖ')
         private val EN_ROWS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         private const val VOWELS = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅛㅜㅠㅡㅣ"

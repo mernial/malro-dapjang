@@ -28,6 +28,7 @@
 - 키 크기·간격 → `keyHdp`, `keyLp()`, `KEY_GAP_WIDE` / 폴드 키를 정사각형에 가깝게 → `squareWidthDp()`
 - 폴드 가운데 틈 → `mid()`, `MID_GAP` (지금 2.6) / 띄어쓰기를 틈만큼 길게 → `spaceW()`
 - 두벌식·영어 → `qwerty()` + `KO_ROWS`, `KO_SHIFT`, `EN_ROWS`
+- 영어 대문자: ⇧ 톡 = 한 글자, 꾹(0.45초) = 고정(진한 바탕), 다시 톡 = 풀기 → `englishShift()`, `refreshCase()` (12-30)
 - 천지인 → `cheonjiin()` (같은 키 거듭 누르기 `cjiConsonant()`, 문장부호 `cyclePunct()`)
 - 기호 → `symbols()` / 숫자판 → `numPad()` / 이모티콘 → `emojis()` + `EMOJI_GROUPS`, `FREQUENT`
 - 자판 바꾸기 → `toKorean()`, `toEnglish()`, `toSymbols()`, `toNumPad()`, `backToLetters()`, `switchLayout()`
