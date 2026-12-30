@@ -77,6 +77,19 @@ echo "짐작 결과(안녕이면 됨): $(timeout 20 adb shell cat /sdcard/g.xml 
 timeout 30 adb exec-out screencap -p > shots/keyboard_guess.png
 timeout 10 adb logcat -d -s talkhelper-kb | grep -c "key guess" || true
 for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done; sleep 1
+# 영어 대문자 고정: ⇧ 꾹 → abc 가 ABC, 다시 톡 → 소문자, ⇧ 톡 → 한 글자만 (루비로사 2026-12-30)
+timeout 10 adb shell input tap 190 2182; sleep 2   # 한/영
+adb shell "input swipe 80 2025 80 2025 900"; sleep 1
+timeout 30 adb exec-out screencap -p > shots/keyboard_caps.png
+for p in "160 1870" "160 1870"; do timeout 10 adb shell input tap $p; sleep 0.4; done
+timeout 10 adb shell input tap 80 2025; sleep 0.5; timeout 10 adb shell input tap 160 1870; sleep 0.5
+timeout 10 adb shell input tap 80 2025; sleep 0.5
+for p in "160 1870" "160 1870"; do timeout 10 adb shell input tap $p; sleep 0.4; done
+sleep 1; timeout 20 adb shell uiautomator dump /sdcard/c.xml >/dev/null 2>&1
+echo "대문자 고정 결과(AAaAa 이면 됨): $(timeout 20 adb shell cat /sdcard/c.xml | tr '>' '\n' | grep 'class="android.widget.EditText"' | head -1 | sed -E 's/.* text="([^"]*)".*/\1/')"
+timeout 30 adb exec-out screencap -p > shots/keyboard_en.png
+for i in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DEL; done
+timeout 10 adb shell input tap 190 2182; sleep 2   # 한글로
 # 기호 자판: 아래 줄 자리가 한글과 같은지 (!#1 → 사진 → 가)
 timeout 10 adb shell input tap 70 2182; sleep 2
 timeout 30 adb exec-out screencap -p > shots/keyboard_sym.png
